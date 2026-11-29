@@ -74,7 +74,7 @@ async def execute(req):
     client = TelegramClient(str(ROOT / f"session_{name}"), item["api_id"], item["api_hash"], receive_updates=False)
     await client.connect()
     try:
-        if action == "start":
+        if action in ("start", "restart"):
             if await client.is_user_authorized():
                 item["authorized"] = True
                 save(data)
