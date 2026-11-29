@@ -1,9 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import type { TelegramMessage } from './telegramExport';
 
-export interface TelegramProfile { name: string; phone: string; authorized: boolean }
+export interface TelegramProfile { name: string; phone: string; authorized: boolean; pending?: boolean; delivery?: string; next_delivery?: string; resend_after?: number }
 export interface TelegramChat { id: string; title: string; kind: string }
-export interface TelegramReply { ok: boolean; error?: string; stage?: 'code' | 'password' | 'ready'; profiles?: TelegramProfile[]; chats?: TelegramChat[]; messages?: TelegramMessage[] }
+export interface TelegramReply { ok: boolean; error?: string; stage?: 'code' | 'password' | 'ready'; delivery?: string; nextDelivery?: string; resendAfter?: number; profiles?: TelegramProfile[]; chats?: TelegramChat[]; messages?: TelegramMessage[] }
 
 export async function telegramRequest(request: Record<string, unknown>): Promise<TelegramReply> {
   const reply = '__TAURI_INTERNALS__' in window

@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 
 ROOT = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Unfold" / "telegram"
 ROOT.mkdir(parents=True, exist_ok=True)
@@ -26,7 +27,24 @@ def save(value):
 
 
 def public_profiles(value):
-    return [{"name": name, "phone": item.get("phone", ""), "authorized": bool(item.get("authorized"))} for name, item in value.items()]
+    return [{"name": name, "phone": item.get("phone", ""), "authorized": bool(item.get("authorized")), "pending": bool(item.get("phone_code_hash")), "delivery": item.get("delivery", ""), "next_delivery": item.get("next_delivery", ""), "resend_after": item.get("resend_after", 0)} for name, item in value.items()]
+
+
+def delivery_name(value):
+    kind = type(value).__name__ if value is not None else ""
+    if "App" in kind: return "Telegram app · open the verified Telegram service chat on another signed-in device"
+    if "Sms" in kind: return "SMS"
+    if "Email" in kind: return "Email"
+    if "Call" in kind: return "Phone call"
+    if "Fragment" in kind: return "Fragment"
+    return kind or "Telegram-selected method"
+
+
+def record_code(item, sent):
+    item["phone_code_hash"] = sent.phone_code_hash
+    item["delivery"] = delivery_name(getattr(sent, "type", None))
+    item["next_delivery"] = delivery_name(getattr(sent, "next_type", None)) if getattr(sent, "next_type", None) else ""
+    item["resend_after"] = int(time.time()) + int(getattr(sent, "timeout", None) or 0)
 
 
 async def execute(req):
@@ -62,9 +80,19 @@ async def execute(req):
                 save(data)
                 return {"stage": "ready", "profiles": public_profiles(data)}
             sent = await client.send_code_request(item["phone"])
-            item["phone_code_hash"] = sent.phone_code_hash
+            record_code(item, sent)
             save(data)
-            return {"stage": "code"}
+            return {"stage": "code", "delivery": item["delivery"], "nextDelivery": item["next_delivery"], "resendAfter": item["resend_after"], "profiles": public_profiles(data)}
+        if action == "resend":
+            if not item.get("phone_code_hash") or not item.get("next_delivery"):
+                raise ValueError("Telegram has not offered another delivery method yet.")
+            if time.time() < item.get("resend_after", 0):
+                raise ValueError("Wait for Telegram's resend timer before requesting another code.")
+            from telethon.tl.functions.auth import ResendCodeRequest
+            sent = await client(ResendCodeRequest(phone_number=item["phone"], phone_code_hash=item["phone_code_hash"]))
+            record_code(item, sent)
+            save(data)
+            return {"stage": "code", "delivery": item["delivery"], "nextDelivery": item["next_delivery"], "resendAfter": item["resend_after"], "profiles": public_profiles(data)}
         if action == "finish":
             code = str(req.get("code", "")).strip()
             password = str(req.get("password", ""))
@@ -78,6 +106,9 @@ async def execute(req):
             except SessionPasswordNeededError:
                 return {"stage": "password"}
             item.pop("phone_code_hash", None)
+            item.pop("delivery", None)
+            item.pop("next_delivery", None)
+            item.pop("resend_after", None)
             item["authorized"] = True
             save(data)
             return {"stage": "ready", "profiles": public_profiles(data)}
