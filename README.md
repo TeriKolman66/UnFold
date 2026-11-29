@@ -2,7 +2,7 @@
 
 Project by Teri Kolman 66 · #TeriKolman66
 
-Version 1.1.0-beta.2 — Unfold Core test build. The replay feature remains beta and unchanged.
+Version 1.1.0-beta.3 — Unfold Core and Telegram parser test build. The replay feature remains beta and unchanged.
 
 This beta adds Core prototypes for file/media previews, Python, links, drawing, and reminders. The earlier v1.0.0 installer does not contain them.
 
@@ -20,6 +20,7 @@ Unfold is a private, local-first canvas for arranging **clues**: notes, photos, 
 - Video, audio, and GIF clues through the Media button (up to 50 MB per embedded file)
 - Link clues with embedded previews where the destination permits framing, plus direct previews for linked images, video, and audio. Sites that block embedding can still be opened through the link
 - Drawing clues with a quick canvas, stored inside the `.unfold` file
+- Telegram parser: enter a profile name, API ID, API hash and phone number; complete sign-in with Telegram's code and optional two-step password. Sessions and account settings stay in the user's local app-data directory. Choose a connected account and chat, read recent messages, filter by text or author, save a reusable preset, and create an output clue. Python 3 and Telethon are required (`py -3 -m pip install telethon`). It can also import Telegram Desktop JSON exports. Fetching is manual; continuous monitoring and media downloads are not implemented yet
 - Per-clue reminders that appear while Unfold is open; background/system notifications and widgets are not implemented yet
 - Location clues with a place name, address or coordinates, a saved Google Maps link, and optional embedded photos
 - Location cards show a real OpenStreetMap preview. Entering a place name or address performs one online lookup to find its coordinates; a Google Maps link with embedded coordinates or manual coordinates works without lookup

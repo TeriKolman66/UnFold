@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { ReactFlow, Background, BackgroundVariant, Controls, getViewportForBounds, useNodesState, type Connection, type EdgeMouseHandler, type NodeMouseHandler, type OnNodeDrag, type ReactFlowInstance, type Viewport } from '@xyflow/react';
-import { ArrowLeft, Bell, Code2, ExternalLink, File as FileIcon, FileUp, Film, ImagePlus, Keyboard, LayoutTemplate, Link2, MapPin, Pause, Pencil, Pin, PinOff, Play, Save, SkipForward, StickyNote, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Bell, Code2, ExternalLink, File as FileIcon, FileUp, Film, ImagePlus, Keyboard, LayoutTemplate, Link2, MapPin, Pause, Pencil, Pin, PinOff, Play, Save, Send, SkipForward, StickyNote, Trash2, X } from 'lucide-react';
 import type { ConnectionKind, EmbeddedAttachment, LocationDetails, NodeKind, ThoughtNode, WorkspaceDocument } from '../types';
 import { connectionKind, validateConnection } from '../lib/connections';
 import { now, uid } from '../lib/workspace';
@@ -16,6 +16,7 @@ import { Modal } from './Modal';
 import { AttachmentPreview } from './AttachmentPreview';
 import { DrawingEditor } from './DrawingEditor';
 import { LinkPreview } from './LinkPreview';
+import { TelegramWorkspace } from './TelegramWorkspace';
 import { ThoughtNodeCard, type ThoughtFlowNode } from './ThoughtNodeCard';
 import { ConnectionEdge, type ConnectionFlowEdge } from './ConnectionEdge';
 
@@ -78,6 +79,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
   const [importingPhotoUrl, setImportingPhotoUrl] = useState<string | null>(null);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
+  const [telegramOpen, setTelegramOpen] = useState(false);
   const [linkDraft, setLinkDraft] = useState('');
   const [pythonRunning, setPythonRunning] = useState(false);
   const [pythonOutput, setPythonOutput] = useState<{ id: string; result?: PythonResult; error?: string } | null>(null);
@@ -205,6 +207,11 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
   };
   const addDrawing = () => {
     const id = addItem('New drawing', 'drawing');
+    setEditingId(id); setPanelOpen(true);
+  };
+  const addTelegramOutput = (title: string, body: string) => {
+    const id = addItem(title, 'note');
+    updateNode(id, { answer: body });
     setEditingId(id); setPanelOpen(true);
   };
   const addLink = () => {
@@ -428,7 +435,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
       }
       else if (event.key === 'Delete' && selectedConnectionId) disconnect(selectedConnectionId);
       else if (event.key === 'Delete' && selected) setConfirmDelete(selected);
-      else if (event.key === 'Escape') { setSelectedId(null); setSelectedConnectionId(null); setLinkSourceId(null); setPanelOpen(false); setMapOpenId(null); setLocationOpen(false); setLinkOpen(false); setPendingPython(null); setReminderNotice(null); setExpandedId(null); setShortcutsOpen(false); }
+      else if (event.key === 'Escape') { setSelectedId(null); setSelectedConnectionId(null); setLinkSourceId(null); setPanelOpen(false); setMapOpenId(null); setLocationOpen(false); setLinkOpen(false); setTelegramOpen(false); setPendingPython(null); setReminderNotice(null); setExpandedId(null); setShortcutsOpen(false); }
       else if (event.key.toLowerCase() === 'f') fitAll();
     };
     window.addEventListener('keydown', onKeyDown); return () => window.removeEventListener('keydown', onKeyDown);
@@ -493,6 +500,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
         <button onClick={() => setLinkOpen(true)} title="Add link"><Link2 size={16} /> Link</button>
         <button onClick={addDrawing} title="Add drawing"><Pencil size={16} /> Draw</button>
         <button onClick={() => setLocationOpen(true)} title="Add location"><MapPin size={16} /> Location</button>
+        <button onClick={() => setTelegramOpen(true)} title="Import Telegram Desktop JSON export"><Send size={16} /> Telegram</button>
       </div>}
       {!playbackActive && panelVisible && <aside className="node-panel">
         <div className="panel-head">
@@ -543,6 +551,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
     </div></Modal>}
     {locationOpen && <Modal title="Add location" onClose={() => setLocationOpen(false)}><div className="form-stack"><label>Place name or address<input autoFocus value={locationName} onChange={(e) => setLocationName(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') createLocation(); }} placeholder="e.g. New York, USA" /></label><small className="location-help">Enter a place name or address. UnFold finds it and shows a live map in the card. Looking up a new place needs internet; the workspace stays local.</small><div className="modal-actions"><button className="button button-quiet" onClick={() => setLocationOpen(false)}>Cancel</button><button className="button button-primary" disabled={!locationName.trim()} onClick={createLocation}>Add location</button></div></div></Modal>}
     {linkOpen && <Modal title="Add link" onClose={() => setLinkOpen(false)}><div className="form-stack"><label>Web address<input autoFocus value={linkDraft} onChange={(event) => setLinkDraft(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') addLink(); }} placeholder="https://example.com" /></label><small className="location-help">Unfold tries to show the page inside the clue. Some sites block embedding; the Open link button always works.</small><div className="modal-actions"><button className="button button-quiet" onClick={() => setLinkOpen(false)}>Cancel</button><button className="button button-primary" disabled={!safeLink(linkDraft)} onClick={addLink}>Add link</button></div></div></Modal>}
+    {telegramOpen && <TelegramWorkspace onClose={() => setTelegramOpen(false)} onCreate={addTelegramOutput} />}
     {pendingPython && <Modal title="Run Python file?" onClose={() => setPendingPython(null)}><p className="modal-intro">Only run code you trust. Python is launched separately and stopped after 5 seconds, but it is <strong>not sandboxed</strong> and can read or change files on this computer.</p><div className="modal-actions"><button className="button button-quiet" onClick={() => setPendingPython(null)}>Cancel</button><button className="button button-danger" onClick={() => { const node = pendingPython; setPendingPython(null); void executePython(node); }}>Run this file</button></div></Modal>}
     {expandedId && (() => { const node = workspace.nodes.find((item) => item.id === expandedId); if (!node) return null; return <Modal title={node.question} onClose={() => setExpandedId(null)} wide><div className="expanded-clue">{node.kind === 'file' && node.attachment && <>{isEditableText(node.attachment) && node.attachment.size <= 524_288 ? <textarea spellCheck={false} aria-label="Expanded file editor" value={attachmentText(node.attachment)} onChange={(event) => updateNode(node.id, { attachment: withAttachmentText(node.attachment!, event.target.value) })} /> : <AttachmentPreview attachment={node.attachment} />}{isPython(node.attachment) && <button className="button button-quiet compact" disabled={pythonRunning} onClick={() => { setExpandedId(null); setPendingPython(node); }}><Play size={14} /> Run Python</button>}{pythonOutput?.id === node.id && <pre className="python-output">{pythonOutput.error ?? `${pythonOutput.result?.stdout ?? ''}${pythonOutput.result?.stderr ? `\n${pythonOutput.result.stderr}` : ''}${pythonOutput.result?.timedOut ? '\nStopped after 5 seconds.' : ''}`}</pre>}</>}{node.kind === 'drawing' && <DrawingEditor attachment={node.attachment} onChange={(attachment) => updateNode(node.id, { attachment })} />}{node.kind === 'link' && <LinkPreview url={node.linkUrl ?? ''} />}</div></Modal>; })()}
     {reminderNotice && <Modal title="Clue reminder" onClose={() => setReminderNotice(null)}><p className="modal-intro">{reminderNotice.question}</p><div className="modal-actions"><button className="button button-primary" onClick={() => { setSelectedId(reminderNotice.id); setEditingId(reminderNotice.id); setPanelOpen(true); setReminderNotice(null); }}>Open clue</button><button className="button button-quiet" onClick={() => setReminderNotice(null)}>Dismiss</button></div></Modal>}
