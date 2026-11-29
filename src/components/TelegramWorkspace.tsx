@@ -9,6 +9,7 @@ function readPresets(): Preset[] {
   try { const value: unknown = JSON.parse(localStorage.getItem(presetKey) ?? '[]'); return Array.isArray(value) ? value.filter((item): item is Preset => typeof item?.id === 'string' && typeof item?.name === 'string') : []; }
   catch { return []; }
 }
+const maskedPhone = (phone: string) => phone.length > 4 ? `${'*'.repeat(Math.max(0, phone.length - 4))}${phone.slice(-4)}` : phone;
 
 export function TelegramWorkspace({ onClose, onCreate }: { onClose: () => void; onCreate: (title: string, body: string) => void }) {
   const [tab, setTab] = useState<'presets' | 'accounts' | 'sources'>('presets');
@@ -32,6 +33,8 @@ export function TelegramWorkspace({ onClose, onCreate }: { onClose: () => void; 
   const [nextDelivery, setNextDelivery] = useState('');
   const [resendAfter, setResendAfter] = useState(0);
   const [clock, setClock] = useState(() => Math.floor(Date.now() / 1000));
+  const [qrImage, setQrImage] = useState('');
+  const [qrStage, setQrStage] = useState<'idle' | 'waiting' | 'expired' | 'password'>('idle');
   const [liveProfile, setLiveProfile] = useState('');
   const [chats, setChats] = useState<TelegramChat[]>([]);
   const [liveChat, setLiveChat] = useState('');
@@ -43,6 +46,15 @@ export function TelegramWorkspace({ onClose, onCreate }: { onClose: () => void; 
   const liveSource = chats.find((item) => item.id === liveChat);
   const liveFiltered = { id: liveChat, title: liveSource?.title ?? 'Telegram chat', type: liveSource?.kind ?? 'chat', messages: liveMessages.filter((item) => `${item.author} ${item.text}`.toLocaleLowerCase().includes(filter.toLocaleLowerCase().trim())) };
   useEffect(() => { const timer = window.setInterval(() => setClock(Math.floor(Date.now() / 1000)), 1000); return () => window.clearInterval(timer); }, []);
+  useEffect(() => {
+    if (qrStage !== 'waiting' || !accountName) return;
+    const timer = window.setInterval(() => { void telegramRequest({ action: 'qr_status', name: accountName }).then(async (reply) => {
+      if (reply.stage === 'ready') { setQrStage('idle'); setQrImage(''); setLoginStage('details'); const fresh = await telegramRequest({ action: 'profiles' }); setProfiles(fresh.profiles ?? []); setLiveProfile(accountName); }
+      if (reply.stage === 'password') { setQrStage('password'); setLoginStage('password'); }
+      if (reply.stage === 'expired' || reply.stage === 'error') { setQrStage('expired'); setQrImage(''); if (reply.error) setError(reply.error); }
+    }).catch((cause) => setError(cause instanceof Error ? cause.message : 'QR status unavailable')); }, 2000);
+    return () => window.clearInterval(timer);
+  }, [qrStage, accountName]);
 
   useEffect(() => { void telegramRequest({ action: 'profiles' }).then((reply) => { setProfiles(reply.profiles ?? []); setLiveProfile(reply.profiles?.find((item) => item.authorized)?.name ?? ''); }).catch((cause) => setError(cause instanceof Error ? cause.message : 'Telegram unavailable')); }, []);
   const run = async (request: Record<string, unknown>) => {
@@ -59,7 +71,7 @@ export function TelegramWorkspace({ onClose, onCreate }: { onClose: () => void; 
   const finishLogin = async () => {
     const reply = await run({ action: 'finish', name: accountName, code, password });
     if (reply?.stage === 'password') setLoginStage('password');
-    if (reply?.stage === 'ready') { setProfiles(reply.profiles ?? []); setLiveProfile(accountName); setLoginStage('details'); setApiHash(''); setCode(''); setPassword(''); }
+    if (reply?.stage === 'ready') { setProfiles(reply.profiles ?? []); setLiveProfile(accountName); setLoginStage('details'); setQrStage('idle'); setQrImage(''); setApiHash(''); setCode(''); setPassword(''); }
   };
   const resendCode = async () => {
     const reply = await run({ action: 'resend', name: accountName });
@@ -70,6 +82,15 @@ export function TelegramWorkspace({ onClose, onCreate }: { onClose: () => void; 
     const reply = await run({ action: 'restart', name: profileName });
     if (reply?.stage === 'code') { setLoginStage('code'); setDelivery(reply.delivery ?? ''); setNextDelivery(reply.nextDelivery ?? ''); setResendAfter(reply.resendAfter ?? 0); setProfiles(reply.profiles ?? profiles); }
     if (reply?.stage === 'ready') { setProfiles(reply.profiles ?? profiles); setLiveProfile(profileName); setLoginStage('details'); }
+  };
+  const startQr = async (profileName: string) => {
+    setAccountName(profileName);
+    const reply = await run({ action: 'qr_start', name: profileName });
+    if (reply?.stage === 'waiting' && reply.url) {
+      const { default: QRCode } = await import('qrcode');
+      setQrImage(await QRCode.toDataURL(reply.url, { margin: 2, width: 220 }));
+      setQrStage('waiting');
+    } else if (reply?.error) setError(reply.error);
   };
   const loadChats = async (profile = liveProfile) => {
     const reply = await run({ action: 'chats', name: profile });
@@ -126,7 +147,9 @@ export function TelegramWorkspace({ onClose, onCreate }: { onClose: () => void; 
     {error && <p className="telegram-error" role="alert">{error}</p>}
     {tab === 'presets' && <section><h3>Saved parser setups</h3><p className="telegram-muted">A preset remembers the profile name, source, text filter and output size. Load a current JSON export before running it.</p>{presets.length ? presets.map((preset) => <div className="telegram-row" key={preset.id}><div><strong>{preset.name}</strong><small>{preset.profile} · {preset.sourceTitle} · {preset.filter || 'No filter'}</small></div><button onClick={() => applyPreset(preset)}>Use</button><button aria-label={`Delete ${preset.name}`} onClick={() => removePreset(preset.id)}>Delete</button></div>) : <p className="telegram-muted">No presets yet. Import a source and save your first setup.</p>}</section>}
     {tab === 'accounts' && <section><h3>Accounts</h3><p className="telegram-muted">Add a Telegram account with your own API ID and hash. Telegram sends a sign-in code; two-step password is supported. Session files stay on this PC.</p>
-      {profiles.map((profile) => <div className="telegram-row" key={profile.name}><div><strong>{profile.name}</strong><small>{profile.phone} · {profile.authorized ? 'Session saved' : profile.pending ? 'Waiting for code' : 'Sign-in required'}</small></div><button disabled={!profile.authorized && !profile.pending} onClick={() => { if (profile.authorized) { setLiveProfile(profile.name); setTab('sources'); void loadChats(profile.name); } else { setAccountName(profile.name); setDelivery(profile.delivery ?? ''); setNextDelivery(profile.next_delivery ?? ''); setResendAfter(profile.resend_after ?? 0); setLoginStage('code'); } }}>{profile.authorized ? 'Use' : 'Continue'}</button>{!profile.authorized && <button disabled={busy} onClick={() => void requestSavedCode(profile.name)}>Request new code</button>}</div>)}
+      {profiles.map((profile) => <div className="telegram-row" key={profile.name}><div><strong>{profile.name}</strong><small>{maskedPhone(profile.phone)} · {profile.authorized ? 'Session saved' : profile.pending ? 'Waiting for code' : 'Sign-in required'}</small></div><button disabled={!profile.authorized && !profile.pending} onClick={() => { if (profile.authorized) { setLiveProfile(profile.name); setTab('sources'); void loadChats(profile.name); } else { setAccountName(profile.name); setDelivery(profile.delivery ?? ''); setNextDelivery(profile.next_delivery ?? ''); setResendAfter(profile.resend_after ?? 0); setLoginStage('code'); } }}>{profile.authorized ? 'Use' : 'Continue'}</button>{!profile.authorized && <><button disabled={busy} onClick={() => void requestSavedCode(profile.name)}>Request new code</button><button disabled={busy} onClick={() => void startQr(profile.name)}>Use QR</button></>}</div>)}
+      {qrStage === 'waiting' && qrImage && <div className="telegram-qr"><img src={qrImage} alt="Telegram sign-in QR code" /><small>On your phone: Telegram → Settings → Devices → Link Desktop Device. Scan this QR and approve the sign-in.</small></div>}
+      {qrStage === 'expired' && <button onClick={() => void startQr(accountName)}>QR expired · generate a new one</button>}
       <label>Profile name<input value={accountName} onChange={(event) => setAccountName(event.target.value)} placeholder="my_account" /></label>
       {loginStage === 'details' && <><label>API ID<input type="number" value={apiId} onChange={(event) => setApiId(event.target.value)} /></label><label>API hash<input type="password" value={apiHash} onChange={(event) => setApiHash(event.target.value)} autoComplete="off" /></label><label>Phone with country code<input type="tel" value={phone} onChange={(event) => setPhone(event.target.value)} placeholder="+380..." /></label><button className="button button-primary" disabled={busy || !accountName || !apiId || !apiHash || !phone} onClick={() => void startLogin()}>{busy ? 'Connecting…' : 'Send Telegram code'}</button></>}
       {loginStage === 'code' && <><p className="telegram-muted">Code delivery: <strong>{delivery || 'Check the verified Telegram service chat in your other signed-in Telegram apps.'}</strong></p><label>Telegram code<input value={code} onChange={(event) => setCode(event.target.value)} autoComplete="one-time-code" /></label><button className="button button-primary" disabled={busy || !code} onClick={() => void finishLogin()}>{busy ? 'Checking…' : 'Sign in'}</button>{nextDelivery && <button disabled={busy || clock < resendAfter} onClick={() => void resendCode()}>Resend via {nextDelivery}{clock < resendAfter ? ` in ${resendAfter - clock}s` : ''}</button>}<button className="button button-quiet" onClick={() => setLoginStage('details')}>Edit account details</button></>}

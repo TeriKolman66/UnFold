@@ -4,12 +4,53 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
+import subprocess
 import sys
 import time
 
 ROOT = Path(os.environ.get("LOCALAPPDATA") or Path.home()) / "Unfold" / "telegram"
 ROOT.mkdir(parents=True, exist_ok=True)
 PROFILES = ROOT / "profiles.json"
+
+
+def qr_state_path(name):
+    return ROOT / f"qr_{name}.json"
+
+
+def qr_state(name, value):
+    path = qr_state_path(name)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(value), encoding="utf-8")
+    temp.replace(path)
+
+
+async def qr_worker(name):
+    client = None
+    try:
+        from telethon import TelegramClient
+        from telethon.errors import SessionPasswordNeededError
+        item = profiles()[name]
+        client = TelegramClient(str(ROOT / f"session_{name}"), item["api_id"], item["api_hash"], receive_updates=True)
+        await client.connect()
+        qr = await client.qr_login()
+        qr_state(name, {"stage": "waiting", "url": qr.url, "expires": int(qr.expires.timestamp())})
+        try:
+            await qr.wait()
+            data = profiles()
+            data[name]["authorized"] = True
+            data[name].pop("phone_code_hash", None)
+            save(data)
+            qr_state(name, {"stage": "ready"})
+        except SessionPasswordNeededError:
+            qr_state(name, {"stage": "password"})
+        except asyncio.TimeoutError:
+            qr_state(name, {"stage": "expired"})
+    except Exception as exc:
+        qr_state(name, {"stage": "error", "error": str(exc)})
+    finally:
+        if client:
+            await client.disconnect()
 
 
 def profiles():
@@ -32,7 +73,7 @@ def public_profiles(value):
 
 def delivery_name(value):
     kind = type(value).__name__ if value is not None else ""
-    if "App" in kind: return "Telegram app · open the verified Telegram service chat on another signed-in device"
+    if "App" in kind: return "Telegram app - open the verified Telegram service chat on another signed-in device"
     if "Sms" in kind: return "SMS"
     if "Email" in kind: return "Email"
     if "Call" in kind: return "Phone call"
@@ -66,6 +107,29 @@ async def execute(req):
     item = data.get(name)
     if not item:
         raise ValueError("Profile not found.")
+    if action == "qr_status":
+        try:
+            return json.loads(qr_state_path(name).read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return {"stage": "expired"}
+    if action == "qr_start":
+        try:
+            current = json.loads(qr_state_path(name).read_text(encoding="utf-8"))
+            if current.get("stage") == "waiting" and current.get("expires", 0) > time.time():
+                return current
+        except (FileNotFoundError, ValueError):
+            pass
+        worker = ROOT / "qr_worker.py"
+        shutil.copyfile(__file__, worker)
+        qr_state(name, {"stage": "starting"})
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        subprocess.Popen([sys.executable, "-I", "-B", str(worker), "--qr-worker", name], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=flags)
+        for _ in range(200):
+            await asyncio.sleep(0.1)
+            state = json.loads(qr_state_path(name).read_text(encoding="utf-8"))
+            if state.get("stage") != "starting":
+                return state
+        raise RuntimeError("QR login did not start. Check Python and Telethon installation.")
     try:
         from telethon import TelegramClient
         from telethon.errors import SessionPasswordNeededError
@@ -139,8 +203,11 @@ async def execute(req):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) == 3 and sys.argv[1] == "--qr-worker":
+        asyncio.run(qr_worker(sys.argv[2]))
+        raise SystemExit(0)
     try:
         request = json.load(sys.stdin)
-        print(json.dumps({"ok": True, **asyncio.run(execute(request))}, ensure_ascii=False))
+        print(json.dumps({"ok": True, **asyncio.run(execute(request))}, ensure_ascii=True))
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
+        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=True))

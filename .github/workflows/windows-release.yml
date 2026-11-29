@@ -39,6 +39,6 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: Unfold v__VERSION__
-          releaseBody: 'Unfold beta with Telegram parser sign-in and manual chat reading. Enter your own API ID and hash, phone and Telegram code. Python 3 and Telethon are required on the PC. Session files remain local. Continuous monitoring is not included yet. Replay remains unchanged.'
+          releaseBody: 'Unfold beta with Telegram parser sign-in by code or QR and manual chat reading. Enter your own API ID and hash once. Python 3 and Telethon are required on the PC. Session files remain local. Continuous monitoring is not included yet. Replay remains unchanged.'
           releaseDraft: false
           prerelease: true
