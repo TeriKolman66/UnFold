@@ -324,6 +324,21 @@ async def execute(req):
                 messages.append({"id": msg.id, "date": msg.date.isoformat() if msg.date else "", "author": author, "text": msg.message or "", "media": media})
             messages.reverse()
             return {"messages": messages, "nextCursor": last_id if has_more else None, "hasMore": has_more}
+        if action == "updates":
+            chat_id = int(req.get("chatId", 0))
+            after_id = max(0, int(req.get("afterId", 0)))
+            limit = min(200, max(1, int(req.get("limit", 100))))
+            entity = await client.get_entity(chat_id)
+            messages = []
+            has_more = False
+            async for msg in client.iter_messages(entity, limit=limit + 1, min_id=after_id, reverse=True):
+                if len(messages) == limit:
+                    has_more = True
+                    break
+                sender = await msg.get_sender()
+                author = getattr(sender, "username", None) or getattr(sender, "first_name", None) or str(getattr(sender, "id", "Unknown"))
+                messages.append({"id": msg.id, "date": msg.date.isoformat() if msg.date else "", "author": author, "text": msg.message or "", "media": type(msg.media).__name__ if msg.media else None})
+            return {"messages": messages, "nextCursor": messages[-1]["id"] if messages else after_id, "hasMore": has_more}
         raise ValueError("Unknown action.")
     finally:
         await client.disconnect()
@@ -337,4 +352,8 @@ if __name__ == "__main__":
         request = json.load(sys.stdin)
         print(json.dumps({"ok": True, **asyncio.run(execute(request))}, ensure_ascii=True))
     except Exception as exc:
-        print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=True))
+        retry_after = getattr(exc, "seconds", None)
+        if isinstance(retry_after, int) and retry_after > 0:
+            print(json.dumps({"ok": False, "error": f"Telegram rate limit: retry in {retry_after} seconds.", "retryAfter": retry_after}, ensure_ascii=True))
+        else:
+            print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=True))

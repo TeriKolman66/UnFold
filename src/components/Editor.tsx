@@ -4,6 +4,7 @@ import { ArrowLeft, Bell, Code2, ExternalLink, File as FileIcon, FileUp, Film, I
 import type { ConnectionKind, EmbeddedAttachment, LocationDetails, NodeKind, ThoughtNode, WorkspaceDocument } from '../types';
 import { telegramRequest } from '../lib/telegramClient';
 import { formatTelegramOutput } from '../lib/telegramExport';
+import { mergeTelegramUpdates } from '../lib/telegramOutput';
 import { connectionKind, validateConnection } from '../lib/connections';
 import { now, uid } from '../lib/workspace';
 import { layoutThoughtTree, nodeHeight } from '../lib/layout';
@@ -82,6 +83,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
   const [telegramOpen, setTelegramOpen] = useState(false);
+  const [telegramSyncingId, setTelegramSyncingId] = useState<string | null>(null);
   const [linkDraft, setLinkDraft] = useState('');
   const [pythonRunning, setPythonRunning] = useState(false);
   const [pythonOutput, setPythonOutput] = useState<{ id: string; result?: PythonResult; error?: string } | null>(null);
@@ -222,10 +224,56 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
     try {
       const reply = await telegramRequest({ action: 'messages', name: output.profile, chatId: output.sourceId, limit: Math.min(200, output.limit), search: output.search });
       const messages = (reply.messages ?? []).filter((item) => `${item.author} ${item.text}`.toLocaleLowerCase().includes(output.filter.toLocaleLowerCase().trim()));
-      updateNode(node.id, { telegramOutput: { ...output, snapshot: formatTelegramOutput({ id: output.sourceId, title: output.sourceTitle, type: 'chat', messages }, output.limit), messageCount: messages.length, fetchedAt: new Date().toISOString() } });
+      updateNode(node.id, { telegramOutput: { ...output, snapshot: formatTelegramOutput({ id: output.sourceId, title: output.sourceTitle, type: 'chat', messages }, output.limit), messageCount: messages.length, fetchedAt: new Date().toISOString(), lastSeenId: Math.max(output.lastSeenId ?? 0, ...(reply.messages ?? []).map((item) => item.id)), lastError: undefined, retryAt: undefined } });
       setToast('Telegram output refreshed');
     } catch (cause) { setToast(cause instanceof Error ? cause.message : 'Telegram refresh failed'); }
   };
+  const autoSyncBusy = useRef(false);
+  const autoSyncCursor = useRef(0);
+  const autoSyncContext = useRef({ nodes: workspace.nodes, playbackActive, telegramOpen });
+  autoSyncContext.current = { nodes: workspace.nodes, playbackActive, telegramOpen };
+  useEffect(() => {
+    let mounted = true;
+    const timer = window.setInterval(() => {
+      const context = autoSyncContext.current;
+      if (context.playbackActive || context.telegramOpen || autoSyncBusy.current) return;
+      const eligible = context.nodes.filter((node) => {
+        const output = node.telegramOutput;
+        return output?.mode === 'live' && output.autoRefresh && !output.search && !!output.lastSeenId && (!output.retryAt || Date.parse(output.retryAt) <= Date.now());
+      });
+      if (!eligible.length) return;
+      const node = eligible[autoSyncCursor.current++ % eligible.length];
+      const output = node.telegramOutput!;
+      autoSyncBusy.current = true;
+      setTelegramSyncingId(node.id);
+      void (async () => {
+        try {
+          let afterId = output.lastSeenId!;
+          const additions: import('../lib/telegramExport').TelegramMessage[] = [];
+          for (let page = 0; page < 20; page += 1) {
+            const reply = await telegramRequest({ action: 'updates', name: output.profile, chatId: output.sourceId, afterId, limit: 100 });
+            const batch = reply.messages ?? [];
+            if (!batch.length) break;
+            afterId = Math.max(afterId, ...batch.map((item) => item.id));
+            additions.push(...batch);
+            if (!reply.hasMore) break;
+          }
+          if (!mounted) return;
+          setWorkspace((current) => ({ ...current, updatedAt: now(), nodes: current.nodes.map((item) => {
+            const prior = item.telegramOutput;
+            if (item.id !== node.id || !prior?.autoRefresh || prior.profile !== output.profile || prior.sourceId !== output.sourceId) return item;
+            return { ...item, updatedAt: now(), telegramOutput: mergeTelegramUpdates(prior, additions, new Date().toISOString()) };
+          }) }));
+        } catch (cause) {
+          if (!mounted) return;
+          const message = cause instanceof Error ? cause.message : 'Telegram update failed';
+          const retryAfter = typeof (cause as { retryAfter?: unknown }).retryAfter === 'number' ? (cause as { retryAfter: number }).retryAfter : 60;
+          setWorkspace((current) => ({ ...current, nodes: current.nodes.map((item) => item.id === node.id && item.telegramOutput?.autoRefresh ? { ...item, telegramOutput: { ...item.telegramOutput, lastError: message, retryAt: new Date(Date.now() + retryAfter * 1000).toISOString() } } : item) }));
+        } finally { autoSyncBusy.current = false; if (mounted) setTelegramSyncingId(null); }
+      })();
+    }, 60_000);
+    return () => { mounted = false; window.clearInterval(timer); };
+  }, []);
   const addLink = () => {
     const url = safeLink(linkDraft);
     if (!url) { setToast('Enter an http or https link'); return; }
@@ -529,7 +577,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
             {clueColors.map((color) => <button key={color} className={editing.color === color ? 'selected' : ''} style={{ '--swatch': color } as CSSProperties} onClick={() => applyColor(editing.id, color)} title={`Use ${color}`} aria-label={`Use color ${color}`}><i /></button>)}
           </div><small>Select another clue and press C to reuse the last color.</small></div>
           <label>Note<textarea data-clue-note value={editing.answer} onChange={(e) => updateNode(editing.id, { answer: e.target.value })} placeholder="Add a note to this clue…" rows={8} /></label>
-          {editing.telegramOutput && <div className="telegram-output-editor"><div className="telegram-output-head"><strong>Telegram output</strong>{editing.telegramOutput.mode === 'live' && <button className="button button-quiet compact" onClick={() => void refreshTelegramOutput(editing)}>Refresh</button>}</div><small>{editing.telegramOutput.sourceTitle} · {editing.telegramOutput.messageCount} messages · {new Date(editing.telegramOutput.fetchedAt).toLocaleString()}</small><pre className="telegram-preview">{editing.telegramOutput.snapshot || 'No matching messages.'}</pre>{editing.telegramOutput.mode === 'export' && <small>Imported JSON snapshot · import a new export to update.</small>}</div>}
+          {editing.telegramOutput && <div className="telegram-output-editor"><div className="telegram-output-head"><strong>Telegram output</strong>{editing.telegramOutput.mode === 'live' && <button className="button button-quiet compact" disabled={telegramSyncingId === editing.id} onClick={() => void refreshTelegramOutput(editing)}>{telegramSyncingId === editing.id ? 'Updating…' : 'Refresh'}</button>}</div><small>{editing.telegramOutput.sourceTitle} · {editing.telegramOutput.messageCount} captured messages · {new Date(editing.telegramOutput.fetchedAt).toLocaleString()}</small>{editing.telegramOutput.mode === 'live' && <><label className="telegram-auto-toggle"><input type="checkbox" checked={!!editing.telegramOutput.autoRefresh} disabled={!!editing.telegramOutput.search || !editing.telegramOutput.lastSeenId} onChange={(event) => updateNode(editing.id, { telegramOutput: { ...editing.telegramOutput!, autoRefresh: event.target.checked, lastError: undefined, retryAt: undefined } })} /> Auto update while Unfold is open</label><small>Checks one enabled output each minute. Reopens from the last saved message ID. History search uses manual Refresh.</small>{editing.telegramOutput.lastError && <small className="telegram-error">{editing.telegramOutput.lastError}</small>}</>}<pre className="telegram-preview">{editing.telegramOutput.snapshot || 'No matching messages.'}</pre>{editing.telegramOutput.mode === 'export' && <small>Imported JSON snapshot · import a new export to update.</small>}</div>}
           <div className="reminder-editor"><label><Bell size={14} /> Remind me<input type="datetime-local" value={localInputTime(editing.reminderAt)} onChange={(event) => updateNode(editing.id, { reminderAt: event.target.value ? new Date(event.target.value).toISOString() : undefined, remindedAt: undefined })} /></label>{editing.reminderAt && <button onClick={() => updateNode(editing.id, { reminderAt: undefined, remindedAt: undefined })}>Clear</button>}<small>Reminders appear while Unfold is open.</small></div>
           {editing.kind === 'location' && <div className="location-editor">
             <label>Address or coordinates<input value={editing.location?.query ?? ''} onChange={(e) => updateLocation(editing, { query: e.target.value, latitude: parseCoordinates(e.target.value)?.latitude, longitude: parseCoordinates(e.target.value)?.longitude })} placeholder="Place name, address, or 48.8584, 2.2945" /></label>

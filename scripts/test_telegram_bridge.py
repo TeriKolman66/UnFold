@@ -58,7 +58,11 @@ class FakeClient:
         for number in range(start, min(124, start + limit)):
             yield FakeDialog(number)
 
-    async def iter_messages(self, _entity, limit, offset_id=0, search=None):
+    async def iter_messages(self, _entity, limit, offset_id=0, search=None, min_id=0, reverse=False):
+        if reverse:
+            for number in range(min_id + 1, min(251, min_id + 1 + limit)):
+                yield FakeMessage(number)
+            return
         start = offset_id - 1 if offset_id else 250
         count = 0
         for number in range(start, 0, -1):
@@ -108,6 +112,14 @@ class TelegramBridgeTests(unittest.TestCase):
         presets = [{"id": "one", "name": "Example", "profile": "test"}]
         self.request(action="save_presets", presets=presets)
         self.assertEqual(self.request(action="presets")["presets"], presets)
+
+    def test_updates_catch_up_in_order_without_duplicates(self):
+        first = self.request(action="updates", chatId=1, afterId=220, limit=20)
+        second = self.request(action="updates", chatId=1, afterId=first["nextCursor"], limit=20)
+        self.assertEqual([message["id"] for message in first["messages"]], list(range(221, 241)))
+        self.assertEqual([message["id"] for message in second["messages"]], list(range(241, 251)))
+        self.assertTrue(first["hasMore"])
+        self.assertFalse(second["hasMore"])
 
     def test_api_hash_protection_round_trip(self):
         protected = self.bridge._dpapi("b" * 32, True)

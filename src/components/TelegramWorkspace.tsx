@@ -204,7 +204,7 @@ export function TelegramWorkspace({ onClose, onCreate }: { onClose: () => void; 
     const target = mode === 'live' ? liveFiltered : filtered;
     if (!target?.messages.length) return;
     const output = formatTelegramOutput(target, limit);
-    onCreate(`Telegram · ${target.title}`, { mode, profile: mode === 'live' ? liveProfile : archive?.profile ?? 'Telegram export', sourceId: target.id, sourceTitle: target.title, search: mode === 'live' ? serverSearch : '', filter, limit, snapshot: output, messageCount: Math.min(limit, target.messages.length), fetchedAt: new Date().toISOString() });
+    onCreate(`Telegram · ${target.title}`, { mode, profile: mode === 'live' ? liveProfile : archive?.profile ?? 'Telegram export', sourceId: target.id, sourceTitle: target.title, search: mode === 'live' ? serverSearch : '', filter, limit, snapshot: output, messageCount: Math.min(limit, target.messages.length), fetchedAt: new Date().toISOString(), lastSeenId: mode === 'live' ? Math.max(0, ...liveMessages.map((item) => item.id)) : undefined });
     onClose();
   };
 

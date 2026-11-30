@@ -382,4 +382,6 @@ body,
 .telegram-output-editor { display: grid; gap: 8px; margin: 8px 0 14px; }
 .telegram-output-head { display: flex; justify-content: space-between; align-items: center; }
 .telegram-output-editor .telegram-preview { max-height: 240px; margin: 0; }
+.telegram-auto-toggle { display: flex !important; align-items: center; gap: 8px; }
+.telegram-auto-toggle input { width: auto; margin: 0; }
 .node-telegram-preview { color: #bbb; font-size: 12px; line-height: 1.4; margin: 8px 0 0; max-height: 54px; overflow: hidden; overflow-wrap: anywhere; }

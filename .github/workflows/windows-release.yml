@@ -53,6 +53,6 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: Unfold v__VERSION__
-          releaseBody: 'Unfold beta with a bundled Telegram parser worker, chat search, history paging, presets, and manually refreshable output. Enter your own API ID and hash once. Session files remain local. Continuous monitoring is not included yet. Replay remains unchanged.'
+          releaseBody: 'Unfold beta with a bundled Telegram parser worker, chat search, history paging, presets, and optional output polling while Unfold is open. Enter your own API ID and hash once. Session files remain local. Instant Telegram event monitoring and media downloads are not included yet. Replay remains unchanged.'
           releaseDraft: false
           prerelease: true

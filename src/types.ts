@@ -46,6 +46,10 @@ export interface ThoughtNode {
     snapshot: string;
     messageCount: number;
     fetchedAt: string;
+    lastSeenId?: number;
+    autoRefresh?: boolean;
+    retryAt?: string;
+    lastError?: string;
   };
   reminderAt?: string;
   remindedAt?: string;
