@@ -3,6 +3,7 @@ export interface TelegramMessage {
   date: string;
   author: string;
   text: string;
+  media?: string | null;
 }
 
 export interface TelegramSource {
@@ -32,12 +33,14 @@ function parseChat(value: unknown, fallbackId: number): TelegramSource | null {
   const messages = value.messages.flatMap((item): TelegramMessage[] => {
     if (!isRecord(item) || item.type !== 'message') return [];
     const text = messageText(item.text).trim();
-    if (!text) return [];
+    const media = typeof item.media_type === 'string' ? item.media_type : typeof item.photo === 'string' ? 'photo' : typeof item.file === 'string' ? 'file' : null;
+    if (!text && !media) return [];
     return [{
       id: typeof item.id === 'number' ? item.id : 0,
       date: typeof item.date === 'string' ? item.date : '',
       author: typeof item.from === 'string' ? item.from : 'Unknown',
       text,
+      media,
     }];
   });
   return {
@@ -61,6 +64,6 @@ export function parseTelegramExport(input: unknown): TelegramExport {
 }
 
 export function formatTelegramOutput(source: TelegramSource, limit = 200): string {
-  const output = source.messages.slice(-limit).map((message) => `[${message.date || 'Unknown date'}] ${message.author}: ${message.text}`).join('\n\n');
+  const output = source.messages.slice(-limit).map((message) => `[${message.date || 'Unknown date'}] ${message.author}: ${message.text || (message.media ? `[${message.media}]` : '[Empty message]')}`).join('\n\n');
   return output.length > 100_000 ? `${output.slice(0, 100_000)}\n\n[Output truncated at 100,000 characters]` : output;
 }

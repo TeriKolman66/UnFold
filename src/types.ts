@@ -35,6 +35,18 @@ export interface ThoughtNode {
   attachment?: EmbeddedAttachment;
   location?: LocationDetails;
   linkUrl?: string;
+  telegramOutput?: {
+    mode: 'live' | 'export';
+    profile: string;
+    sourceId: string;
+    sourceTitle: string;
+    search: string;
+    filter: string;
+    limit: number;
+    snapshot: string;
+    messageCount: number;
+    fetchedAt: string;
+  };
   reminderAt?: string;
   remindedAt?: string;
   createdAt: string;

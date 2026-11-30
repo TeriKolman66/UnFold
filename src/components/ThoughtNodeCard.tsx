@@ -32,7 +32,7 @@ export const ThoughtNodeCard = memo(({ data, selected }: NodeProps<ThoughtFlowNo
   const colorStyle = thought.color ? { '--clue-color': thought.color } as CSSProperties : undefined;
   return <div style={colorStyle} className={`thought-node ${thought.kind} ${thought.color ? 'has-color' : ''} ${thought.completed ? 'completed' : ''} ${selected ? 'selected' : ''}`}>
     {thought.kind !== 'root' && <Handle type="target" position={Position.Left} />}
-    <div className="node-kicker">{thought.kind === 'task' && <ListTodo size={11} />}{thought.kind === 'note' && <StickyNote size={11} />}{thought.kind === 'image' && <ImageIcon size={11} />}{thought.kind === 'file' && <File size={11} />}{thought.kind === 'location' && <MapPin size={11} />}{thought.kind === 'link' && <Link2 size={11} />}{thought.kind === 'drawing' && <Pencil size={11} />}{thought.kind === 'location' ? 'LOCATION' : thought.kind === 'link' ? 'LINK' : thought.kind === 'drawing' ? 'DRAWING' : 'CLUE'}{thought.reminderAt && !thought.remindedAt && <span className="node-reminder-mark" title={`Reminder: ${new Date(thought.reminderAt).toLocaleString()}`}>●</span>}</div>
+    <div className="node-kicker">{thought.kind === 'task' && <ListTodo size={11} />}{thought.kind === 'note' && <StickyNote size={11} />}{thought.kind === 'image' && <ImageIcon size={11} />}{thought.kind === 'file' && <File size={11} />}{thought.kind === 'location' && <MapPin size={11} />}{thought.kind === 'link' && <Link2 size={11} />}{thought.kind === 'drawing' && <Pencil size={11} />}{thought.telegramOutput ? 'TELEGRAM' : thought.kind === 'location' ? 'LOCATION' : thought.kind === 'link' ? 'LINK' : thought.kind === 'drawing' ? 'DRAWING' : 'CLUE'}{thought.reminderAt && !thought.remindedAt && <span className="node-reminder-mark" title={`Reminder: ${new Date(thought.reminderAt).toLocaleString()}`}>●</span>}</div>
     <div className="node-title" title={thought.question}>{thought.question || 'Untitled question'}</div>
     {thought.kind === 'image' && thought.attachment && <img className="node-image" src={thought.attachment.dataUrl} alt={thought.attachment.name} />}
     {thought.kind === 'location' && thought.location && <div className="location-card-content">
@@ -47,6 +47,7 @@ export const ThoughtNodeCard = memo(({ data, selected }: NodeProps<ThoughtFlowNo
     </div>}
     {(thought.kind === 'file' || thought.kind === 'drawing') && thought.attachment && <div className="node-attachment"><AttachmentPreview attachment={thought.attachment} compact /></div>}
     {thought.kind === 'link' && <LinkPreview url={thought.linkUrl ?? ''} compact />}
+    {thought.telegramOutput && <p className="node-telegram-preview">{thought.telegramOutput.messageCount} messages · {thought.telegramOutput.snapshot.slice(0, 180) || 'No matches'}</p>}
     {thought.answer && <p className="node-note">{thought.answer}</p>}
     {(thought.kind === 'question' || thought.kind === 'task') && <div className="node-meta">
       <span>{thought.answer.trim() ? 'Answered' : 'Unanswered'}</span>

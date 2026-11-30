@@ -1,8 +1,12 @@
 node_modules/
 dist/
 src-tauri/target/
+src-tauri/telegram-worker/
+.venv-telegram/
 *.log
 *.tsbuildinfo
+__pycache__/
+*.pyc
 *.unfold
 .browser-profile/
 .chrome-profile/

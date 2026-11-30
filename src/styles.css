@@ -379,3 +379,7 @@ body,
 .telegram-qr { display: grid; justify-items: center; gap: 10px; border: 1px solid #383838; border-radius: 12px; padding: 16px; }
 .telegram-qr img { width: 220px; height: 220px; background: white; border-radius: 8px; }
 .telegram-qr small { text-align: center; max-width: 320px; }
+.telegram-output-editor { display: grid; gap: 8px; margin: 8px 0 14px; }
+.telegram-output-head { display: flex; justify-content: space-between; align-items: center; }
+.telegram-output-editor .telegram-preview { max-height: 240px; margin: 0; }
+.node-telegram-preview { color: #bbb; font-size: 12px; line-height: 1.4; margin: 8px 0 0; max-height: 54px; overflow: hidden; overflow-wrap: anywhere; }

@@ -26,11 +26,25 @@ jobs:
       - name: Set up Rust
         uses: dtolnay/rust-toolchain@stable
 
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Install frontend dependencies
         run: npm ci
 
       - name: Run unit tests
         run: npm test
+
+      - name: Test and bundle Telegram worker
+        shell: pwsh
+        run: |
+          python -m pip install --requirement scripts/telegram-worker-requirements.txt
+          python -m unittest scripts/test_telegram_bridge.py -v
+          python -m PyInstaller --noconfirm --clean --onedir --name unfold-telegram --distpath src-tauri/telegram-worker --workpath src-tauri/target/pyinstaller --specpath src-tauri/target scripts/telegram_bridge.py
+          if (-not (Test-Path 'src-tauri/telegram-worker/unfold-telegram/unfold-telegram.exe')) { throw 'Telegram worker missing' }
+          & ./scripts/smoke-telegram-worker.ps1
 
       - name: Build desktop installers and draft release
         uses: tauri-apps/tauri-action@v1
@@ -39,6 +53,6 @@ jobs:
         with:
           tagName: v__VERSION__
           releaseName: Unfold v__VERSION__
-          releaseBody: 'Unfold beta with Telegram parser sign-in by code or QR and manual chat reading. Enter your own API ID and hash once. Python 3 and Telethon are required on the PC. Session files remain local. Continuous monitoring is not included yet. Replay remains unchanged.'
+          releaseBody: 'Unfold beta with a bundled Telegram parser worker, chat search, history paging, presets, and manually refreshable output. Enter your own API ID and hash once. Session files remain local. Continuous monitoring is not included yet. Replay remains unchanged.'
           releaseDraft: false
           prerelease: true

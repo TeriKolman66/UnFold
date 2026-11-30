@@ -2,7 +2,7 @@
 
 Project by Teri Kolman 66 · #TeriKolman66
 
-Version 1.1.0-beta.6 — Unfold Core and Telegram parser test build. The replay feature remains beta and unchanged.
+Version 1.1.0-beta.7 source — Unfold Core and Telegram parser. The replay feature remains beta and unchanged.
 
 This beta adds Core prototypes for file/media previews, Python, links, drawing, and reminders. The earlier v1.0.0 installer does not contain them.
 
@@ -20,9 +20,10 @@ Unfold is a private, local-first canvas for arranging **clues**: notes, photos, 
 - Video, audio, and GIF clues through the Media button (up to 50 MB per embedded file)
 - Link clues with embedded previews where the destination permits framing, plus direct previews for linked images, video, and audio. Sites that block embedding can still be opened through the link
 - Drawing clues with a quick canvas, stored inside the `.unfold` file
-- Telegram parser: enter a profile name, API ID, API hash and phone number; complete sign-in with Telegram's code and optional two-step password. Sessions and account settings stay in the user's local app-data directory. Choose a connected account and chat, read recent messages, filter by text or author, save a reusable preset, and create an output clue. Python 3 and Telethon are required (`py -3 -m pip install telethon`). It can also import Telegram Desktop JSON exports. Fetching is manual; continuous monitoring and media downloads are not implemented yet
+- Telegram parser: enter a profile name, API ID, API hash and phone number; complete sign-in with Telegram's code and optional two-step password. Sessions and account settings stay in local app-data; the API hash is protected with Windows DPAPI. Browse chats in pages, search loaded chats by name, load all chat pages, open a public username or `t.me` link, search message history in a selected chat, and load older messages. Presets persist in app-data. Output clues keep their Telegram snapshot separate from your note and can be refreshed manually. The beta.7 installer build is configured to include the Telegram worker; browser development mode still requires Python 3 and Telethon. Continuous monitoring and media downloads are not implemented yet
 - Telegram chooses where to send sign-in codes. Unfold shows the returned delivery method and, when Telegram offers one, a timed resend option. If the method is Telegram app, check the verified Telegram service chat on another signed-in device. Do not share login codes with anyone
 - If a code does not arrive, a saved profile can request a fresh code or start a QR login. Scan the QR with Telegram on an already signed-in phone (Settings → Devices → Link Desktop Device). QR tokens expire quickly and can be regenerated
+- The [Telegram parser plan](docs/telegram-parser-plan.md) records the beta.6 baseline, current beta.7 progress, and remaining work on live updates and reliability
 - Per-clue reminders that appear while Unfold is open; background/system notifications and widgets are not implemented yet
 - Location clues with a place name, address or coordinates, a saved Google Maps link, and optional embedded photos
 - Location cards show a real OpenStreetMap preview. Entering a place name or address performs one online lookup to find its coordinates; a Google Maps link with embedded coordinates or manual coordinates works without lookup
@@ -76,9 +77,9 @@ npm ci
 npm run dev
 ```
 
-The local server is bound to your own computer. Other people cannot access your `localhost`; each person runs their own copy. Browser workspaces are stored in that browser's local storage and IndexedDB, not uploaded to a server. Export important workspaces as `.unfold` files for backup or to move them to another browser or PC. Clearing site data can erase browser-only workspaces. The background option survives closing CMD, but not a computer restart. Closing a browser tab does not stop the server.
+The local server is bound to your own computer. Other people cannot access your `localhost`; each person runs their own copy. Browser workspaces are stored in that browser's local storage and IndexedDB, not uploaded to a server. Export important workspaces as `.unfold` files for backup or to move them to another browser or PC. Clearing site data can erase browser-only workspaces. The background option survives closing CMD, but not a computer restart. Closing a browser tab does not stop the server. Telegram reading needs an internet connection and an authorized account. In browser development mode, install Python 3 and Telethon with `py -3 -m pip install telethon`.
 
-Place-name lookup is the one optional online action: the place text is sent to OpenStreetMap's public Nominatim service when you add a Location or click **Find on map**. Results are cached locally and the coordinates are stored in the `.unfold` file. Map tiles also need internet; the rest of Unfold works offline. The public service has a strict [usage policy](https://operations.osmfoundation.org/policies/nominatim/) (including a maximum of one request per second across an application), so this default is intended only for modest personal use, not a large public deployment. An installation can change the lookup endpoint via the `unfold:geocoder-url` local-storage preference without updating the app; a higher-volume release should use its own geocoder or provider. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
+Place-name lookup is another optional online action: the place text is sent to OpenStreetMap's public Nominatim service when you add a Location or click **Find on map**. Results are cached locally and the coordinates are stored in the `.unfold` file. Map tiles also need internet; saved workspaces otherwise work offline. The public service has a strict [usage policy](https://operations.osmfoundation.org/policies/nominatim/) (including a maximum of one request per second across an application), so this default is intended only for modest personal use, not a large public deployment. An installation can change the lookup endpoint via the `unfold:geocoder-url` local-storage preference without updating the app; a higher-volume release should use its own geocoder or provider. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright).
 
 **Find photos** sends the point or place name to Wikimedia Commons and shows candidate photos. Nearby matches are not guaranteed to depict the exact place; inspect the image and source before adding. Selected 640px thumbnails are embedded in `.unfold` for offline reopening, with source and attribution metadata. Your own photos never need the Commons search.
 
@@ -96,11 +97,14 @@ The interaction smoke test in `scripts/ui-smoke.mjs` verifies notes, visible pho
 Install Rust stable and the Visual Studio Build Tools C++/Windows SDK prerequisites, then run:
 
 ```powershell
+npm ci
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/build-telegram-worker.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-telegram-worker.ps1
 npm run tauri dev
 npm run tauri build
 ```
 
-Windows installer artifacts are written under `src-tauri\target\release\bundle`.
+The build script creates a project-local `.venv-telegram` and bundles Python and Telethon into `src-tauri/telegram-worker`. It does not install packages into system Python. Windows installer artifacts are written under `src-tauri\target\release\bundle`. A local build requires the Visual C++ linker `link.exe`; GitHub Actions builds on a Windows runner with that toolchain.
 
 ## Local data
 

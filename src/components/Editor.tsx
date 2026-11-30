@@ -2,6 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties }
 import { ReactFlow, Background, BackgroundVariant, Controls, getViewportForBounds, useNodesState, type Connection, type EdgeMouseHandler, type NodeMouseHandler, type OnNodeDrag, type ReactFlowInstance, type Viewport } from '@xyflow/react';
 import { ArrowLeft, Bell, Code2, ExternalLink, File as FileIcon, FileUp, Film, ImagePlus, Keyboard, LayoutTemplate, Link2, MapPin, Pause, Pencil, Pin, PinOff, Play, Save, Send, SkipForward, StickyNote, Trash2, X } from 'lucide-react';
 import type { ConnectionKind, EmbeddedAttachment, LocationDetails, NodeKind, ThoughtNode, WorkspaceDocument } from '../types';
+import { telegramRequest } from '../lib/telegramClient';
+import { formatTelegramOutput } from '../lib/telegramExport';
 import { connectionKind, validateConnection } from '../lib/connections';
 import { now, uid } from '../lib/workspace';
 import { layoutThoughtTree, nodeHeight } from '../lib/layout';
@@ -209,10 +211,20 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
     const id = addItem('New drawing', 'drawing');
     setEditingId(id); setPanelOpen(true);
   };
-  const addTelegramOutput = (title: string, body: string) => {
+  const addTelegramOutput = (title: string, output: NonNullable<ThoughtNode['telegramOutput']>) => {
     const id = addItem(title, 'note');
-    updateNode(id, { answer: body });
+    updateNode(id, { telegramOutput: output });
     setEditingId(id); setPanelOpen(true);
+  };
+  const refreshTelegramOutput = async (node: ThoughtNode) => {
+    const output = node.telegramOutput;
+    if (!output || output.mode !== 'live') return;
+    try {
+      const reply = await telegramRequest({ action: 'messages', name: output.profile, chatId: output.sourceId, limit: Math.min(200, output.limit), search: output.search });
+      const messages = (reply.messages ?? []).filter((item) => `${item.author} ${item.text}`.toLocaleLowerCase().includes(output.filter.toLocaleLowerCase().trim()));
+      updateNode(node.id, { telegramOutput: { ...output, snapshot: formatTelegramOutput({ id: output.sourceId, title: output.sourceTitle, type: 'chat', messages }, output.limit), messageCount: messages.length, fetchedAt: new Date().toISOString() } });
+      setToast('Telegram output refreshed');
+    } catch (cause) { setToast(cause instanceof Error ? cause.message : 'Telegram refresh failed'); }
   };
   const addLink = () => {
     const url = safeLink(linkDraft);
@@ -517,6 +529,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
             {clueColors.map((color) => <button key={color} className={editing.color === color ? 'selected' : ''} style={{ '--swatch': color } as CSSProperties} onClick={() => applyColor(editing.id, color)} title={`Use ${color}`} aria-label={`Use color ${color}`}><i /></button>)}
           </div><small>Select another clue and press C to reuse the last color.</small></div>
           <label>Note<textarea data-clue-note value={editing.answer} onChange={(e) => updateNode(editing.id, { answer: e.target.value })} placeholder="Add a note to this clue…" rows={8} /></label>
+          {editing.telegramOutput && <div className="telegram-output-editor"><div className="telegram-output-head"><strong>Telegram output</strong>{editing.telegramOutput.mode === 'live' && <button className="button button-quiet compact" onClick={() => void refreshTelegramOutput(editing)}>Refresh</button>}</div><small>{editing.telegramOutput.sourceTitle} · {editing.telegramOutput.messageCount} messages · {new Date(editing.telegramOutput.fetchedAt).toLocaleString()}</small><pre className="telegram-preview">{editing.telegramOutput.snapshot || 'No matching messages.'}</pre>{editing.telegramOutput.mode === 'export' && <small>Imported JSON snapshot · import a new export to update.</small>}</div>}
           <div className="reminder-editor"><label><Bell size={14} /> Remind me<input type="datetime-local" value={localInputTime(editing.reminderAt)} onChange={(event) => updateNode(editing.id, { reminderAt: event.target.value ? new Date(event.target.value).toISOString() : undefined, remindedAt: undefined })} /></label>{editing.reminderAt && <button onClick={() => updateNode(editing.id, { reminderAt: undefined, remindedAt: undefined })}>Clear</button>}<small>Reminders appear while Unfold is open.</small></div>
           {editing.kind === 'location' && <div className="location-editor">
             <label>Address or coordinates<input value={editing.location?.query ?? ''} onChange={(e) => updateLocation(editing, { query: e.target.value, latitude: parseCoordinates(e.target.value)?.latitude, longitude: parseCoordinates(e.target.value)?.longitude })} placeholder="Place name, address, or 48.8584, 2.2945" /></label>

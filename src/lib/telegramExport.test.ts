@@ -18,4 +18,9 @@ describe('Telegram Desktop JSON import', () => {
   it('rejects unrelated JSON', () => {
     expect(() => parseTelegramExport({ hello: 'world' })).toThrow('No chat list');
   });
+
+  it('keeps a media-only message as a labeled item', () => {
+    const parsed = parseTelegramExport({ chats: { list: [{ id: 1, name: 'Photos', messages: [{ id: 5, type: 'message', date: '2026-11-30', from: 'Alex', text: '', media_type: 'photo' }] }] } });
+    expect(formatTelegramOutput(parsed.sources[0])).toContain('[photo]');
+  });
 });

@@ -31,7 +31,7 @@ export function telegramDevServer(): Plugin {
       if (req.method !== 'POST' || !origins.has(req.headers.origin ?? '')) { reply(res, 403, { ok: false, error: 'Not allowed' }); return; }
       if (running) { reply(res, 429, { ok: false, error: 'Telegram is busy' }); return; }
       const chunks: Buffer[] = []; let size = 0;
-      for await (const part of req) { size += part.length; if (size > 8_192) { reply(res, 413, { ok: false, error: 'Request too large' }); return; } chunks.push(part); }
+      for await (const part of req) { size += part.length; if (size > 100_000) { reply(res, 413, { ok: false, error: 'Request too large' }); return; } chunks.push(part); }
       const body = Buffer.concat(chunks).toString('utf8');
       try { JSON.parse(body); } catch { reply(res, 400, { ok: false, error: 'Invalid JSON' }); return; }
       running = true;

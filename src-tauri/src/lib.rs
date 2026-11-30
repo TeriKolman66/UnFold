@@ -3,10 +3,12 @@ use serde::Serialize;
 use std::{
     fs,
     io::{Read, Write},
+    path::Path,
     process::{Command, Stdio},
     thread,
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
+use tauri::{path::BaseDirectory, Manager};
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -98,9 +100,12 @@ fn run_python(code: String) -> Result<PythonResult, String> {
 }
 
 #[tauri::command]
-fn telegram_request(request: serde_json::Value) -> Result<serde_json::Value, String> {
+fn telegram_request(
+    app: tauri::AppHandle,
+    request: serde_json::Value,
+) -> Result<serde_json::Value, String> {
     let body = serde_json::to_vec(&request).map_err(|error| error.to_string())?;
-    if body.len() > 8_192 {
+    if body.len() > 100_000 {
         return Err("Telegram request is too large".into());
     }
     let nonce = SystemTime::now()
@@ -116,29 +121,46 @@ fn telegram_request(request: serde_json::Value) -> Result<serde_json::Value, Str
         let errors = folder.join("errors.txt");
         fs::write(&script, include_str!("../../scripts/telegram_bridge.py"))
             .map_err(|error| error.to_string())?;
-        let start =
-            |program: &str, launcher: bool| -> Result<std::process::Child, std::io::Error> {
-                let mut command = Command::new(program);
-                if launcher {
-                    command.arg("-3");
-                }
-                command
-                    .arg("-I")
-                    .arg(&script)
-                    .current_dir(&folder)
-                    .stdin(Stdio::piped())
-                    .stdout(Stdio::from(fs::File::create(&output)?))
-                    .stderr(Stdio::from(fs::File::create(&errors)?));
-                #[cfg(windows)]
-                {
-                    use std::os::windows::process::CommandExt;
-                    command.creation_flags(0x08000000);
-                }
-                command.spawn()
-            };
-        let mut child = start("py", true)
-            .or_else(|_| start("python", false))
-            .map_err(|_| "Python 3 is required for Telegram integration".to_string())?;
+        let start = |program: &Path,
+                     launcher: bool,
+                     python_script: bool|
+         -> Result<std::process::Child, std::io::Error> {
+            let mut command = Command::new(program);
+            if launcher {
+                command.arg("-3");
+            }
+            if python_script {
+                command.arg("-I").arg(&script);
+            }
+            command
+                .current_dir(&folder)
+                .stdin(Stdio::piped())
+                .stdout(Stdio::from(fs::File::create(&output)?))
+                .stderr(Stdio::from(fs::File::create(&errors)?));
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(0x08000000);
+            }
+            command.spawn()
+        };
+        let bundled = app
+            .path()
+            .resolve(
+                "telegram-worker/unfold-telegram.exe",
+                BaseDirectory::Resource,
+            )
+            .ok()
+            .filter(|path| path.is_file());
+        let mut child = if let Some(path) = bundled.as_deref() {
+            start(path, false, false)
+        } else {
+            start(Path::new("py"), true, true).or_else(|_| start(Path::new("python"), false, true))
+        }
+        .map_err(|_| {
+            "Telegram worker is unavailable. Build the worker or install Python 3 and Telethon."
+                .to_string()
+        })?;
         child
             .stdin
             .take()
