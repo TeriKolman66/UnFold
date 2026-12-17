@@ -2,7 +2,7 @@
 
 Project by Teri Kolman 66 · #TeriKolman66
 
-Version 1.1.0-beta.10 source — Unfold Core and Telegram parser. The replay feature remains beta and unchanged.
+Version 1.1.0-beta.11 source — Unfold Core and Telegram parser. The replay feature remains beta and unchanged.
 
 This beta adds Core prototypes for file/media previews, Python, links, drawing, and reminders. The earlier v1.0.0 installer does not contain them.
 
@@ -23,7 +23,7 @@ Unfold is a private, local-first canvas for arranging **clues**: notes, photos, 
 - Telegram parser: enter a profile name, API ID, API hash and phone number; complete sign-in with Telegram's code and optional two-step password. Sessions and account settings stay in local app-data; the API hash is protected with Windows DPAPI. Browse chats in pages, search loaded chats by name, load all chat pages, open a public username or `t.me` link, search message history in a selected chat, and load older messages. Presets persist in app-data. Output clues keep their Telegram snapshot separate from your note, can be refreshed manually, or can optionally check for new messages while Unfold is open. The bundled installer includes the Telegram worker; browser development mode still requires Python 3 and Telethon. Instant event monitoring and media downloads are not implemented yet
 - Telegram chooses where to send sign-in codes. Unfold shows the returned delivery method and, when Telegram offers one, a timed resend option. If the method is Telegram app, check the verified Telegram service chat on another signed-in device. Do not share login codes with anyone
 - If a code does not arrive, a saved profile can request a fresh code or start a QR login. Scan the QR with Telegram on an already signed-in phone (Settings → Devices → Link Desktop Device). QR tokens expire quickly and can be regenerated
-- The [Telegram parser plan](docs/telegram-parser-plan.md) records the beta.6 baseline, current beta.9 progress, and remaining work on event monitoring and reliability
+- The [Telegram parser plan](docs/telegram-parser-plan.md) records the beta.6 baseline, current beta.10 progress, and remaining work on event monitoring and reliability
 - Per-clue reminders that appear while Unfold is open; background/system notifications and widgets are not implemented yet
 - Location clues with a place name, address or coordinates, a saved Google Maps link, and optional embedded photos
 - Location cards show a real OpenStreetMap preview. Entering a place name or address performs one online lookup to find its coordinates; a Google Maps link with embedded coordinates or manual coordinates works without lookup
@@ -35,6 +35,7 @@ Unfold is a private, local-first canvas for arranging **clues**: notes, photos, 
 - Click a connection and press `Backspace` to detach it
 - Per-clue colors with a subtle matching glow; reuse the last chosen color on another selected clue with `C`
 - Autosave, native Save As/Open dialogs, and portable `.unfold` JSON files
+- Desktop file access persists after a restart. If an older external file needs access again, Save opens a dialog to reconnect it; the local recovery copy is written first
 - Workspace creation, rename, duplicate, and delete
 - Scrollable home screen with a saved three- or six-column workspace layout preference; use arrow keys, Page Up/Down, Home, and End without a mouse
 - Duplicated workspaces are brought into view and retain their manual connections

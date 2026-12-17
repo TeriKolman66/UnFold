@@ -9,6 +9,20 @@ const browserDatabaseName = 'unfold-browser-v1';
 const browserDocumentStore = 'documents';
 const appFolder = 'Unfold';
 const workspaceFolder = `${appFolder}/workspaces`;
+let saveQueue: Promise<unknown> = Promise.resolve();
+
+function queueSave<T>(operation: () => Promise<T>): Promise<T> {
+  const result = saveQueue.then(operation, operation);
+  saveQueue = result.catch(() => undefined);
+  return result;
+}
+
+export class ExternalWorkspaceSaveError extends Error {
+  constructor(public readonly path: string, cause: unknown) {
+    super('The local recovery copy was saved, but the selected .unfold file could not be updated.', { cause });
+    this.name = 'ExternalWorkspaceSaveError';
+  }
+}
 
 export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -92,7 +106,15 @@ async function atomicAppDataWrite(path: string, content: string) {
     if (await exists(backup, { baseDir: BaseDirectory.AppData })) await remove(backup, { baseDir: BaseDirectory.AppData });
     await rename(path, backup, { oldPathBaseDir: BaseDirectory.AppData, newPathBaseDir: BaseDirectory.AppData });
   }
-  await rename(temp, path, { oldPathBaseDir: BaseDirectory.AppData, newPathBaseDir: BaseDirectory.AppData });
+  try {
+    await rename(temp, path, { oldPathBaseDir: BaseDirectory.AppData, newPathBaseDir: BaseDirectory.AppData });
+  } catch (error) {
+    const backup = `${path}.backup`;
+    if (!(await exists(path, { baseDir: BaseDirectory.AppData })) && await exists(backup, { baseDir: BaseDirectory.AppData })) {
+      await rename(backup, path, { oldPathBaseDir: BaseDirectory.AppData, newPathBaseDir: BaseDirectory.AppData });
+    }
+    throw error;
+  }
 }
 
 export async function loadIndex(): Promise<WorkspaceIndexEntry[]> {
@@ -113,7 +135,7 @@ async function saveIndex(entries: WorkspaceIndexEntry[]) {
   }
 }
 
-export async function persistWorkspace(doc: WorkspaceDocument, filePath?: string): Promise<WorkspaceIndexEntry> {
+async function persistWorkspaceInternal(doc: WorkspaceDocument, filePath?: string): Promise<WorkspaceIndexEntry> {
   const updated = { ...doc, updatedAt: now() };
   if (isDesktop()) await atomicAppDataWrite(`${workspaceFolder}/${updated.id}.unfold`, JSON.stringify(updated, null, 2));
   else await writeBrowserDocument(updated);
@@ -122,6 +144,10 @@ export async function persistWorkspace(doc: WorkspaceDocument, filePath?: string
   const entry = entryFrom(updated, filePath ?? prior?.filePath);
   await saveIndex([entry, ...entries.filter((item) => item.id !== updated.id)]);
   return entry;
+}
+
+export function persistWorkspace(doc: WorkspaceDocument, filePath?: string): Promise<WorkspaceIndexEntry> {
+  return queueSave(() => persistWorkspaceInternal(doc, filePath));
 }
 
 export async function loadWorkspace(entry: WorkspaceIndexEntry): Promise<WorkspaceDocument | null> {
@@ -168,13 +194,15 @@ export async function duplicateWorkspace(doc: WorkspaceDocument) {
   return copy;
 }
 
-export async function saveWorkspaceAs(doc: WorkspaceDocument): Promise<string | null> {
+export async function saveWorkspaceAs(doc: WorkspaceDocument, existingPath?: string): Promise<string | null> {
   const content = JSON.stringify(doc, null, 2);
   if (isDesktop()) {
-    const path = await save({ title: 'Save Unfold workspace', defaultPath: `${doc.name.replace(/[<>:"/\\|?*]/g, '-')}.unfold`, filters: [{ name: 'Unfold workspace', extensions: ['unfold'] }] });
+    const path = await save({ title: 'Save Unfold workspace', defaultPath: existingPath ?? `${doc.name.replace(/[<>:"/\\|?*]/g, '-')}.unfold`, filters: [{ name: 'Unfold workspace', extensions: ['unfold'] }] });
     if (!path) return null;
-    await writeTextFile(path, content);
-    await persistWorkspace(doc, path);
+    await queueSave(async () => {
+      await writeTextFile(path, content);
+      await persistWorkspaceInternal(doc, path);
+    });
     return path;
   }
   download(content, `${doc.name}.unfold`, 'application/json');
@@ -183,8 +211,13 @@ export async function saveWorkspaceAs(doc: WorkspaceDocument): Promise<string | 
 }
 
 export async function saveToKnownPath(doc: WorkspaceDocument, path?: string) {
-  if (isDesktop() && path) await writeTextFile(path, JSON.stringify(doc, null, 2));
-  await persistWorkspace(doc, path);
+  await queueSave(async () => {
+    await persistWorkspaceInternal(doc, path);
+    if (isDesktop() && path) {
+      try { await writeTextFile(path, JSON.stringify(doc, null, 2)); }
+      catch (error) { throw new ExternalWorkspaceSaveError(path, error); }
+    }
+  });
 }
 
 export async function importWorkspace(): Promise<WorkspaceDocument | null> {

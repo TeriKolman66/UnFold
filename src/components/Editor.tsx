@@ -8,7 +8,7 @@ import { mergeTelegramUpdates } from '../lib/telegramOutput';
 import { connectionKind, validateConnection } from '../lib/connections';
 import { now, uid } from '../lib/workspace';
 import { layoutThoughtTree, nodeHeight } from '../lib/layout';
-import { saveToKnownPath, saveWorkspaceAs } from '../lib/storage';
+import { ExternalWorkspaceSaveError, saveToKnownPath, saveWorkspaceAs } from '../lib/storage';
 import { embeddedMapUrl, findPlaceCoordinates, googleMapsUrl, parseCoordinates, parseLocationInput } from '../lib/location';
 import { embedPlacePhoto, searchPlacePhotos, type PlacePhoto } from '../lib/placePhotos';
 import { buildChronology } from '../lib/chronology';
@@ -64,7 +64,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
   const [panelOpen, setPanelOpen] = useState(false);
   const [instance, setInstance] = useState<ReactFlowInstance<ThoughtFlowNode, ConnectionFlowEdge> | null>(null);
   const [filePath, setFilePath] = useState(initialPath);
-  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'error'>('saved');
+  const [saveState, setSaveState] = useState<'saved' | 'saving' | 'local-only' | 'error'>('saved');
   const [confirmDelete, setConfirmDelete] = useState<ThoughtNode | null>(null);
   const [confirmPhotoDelete, setConfirmPhotoDelete] = useState<{ nodeId: string; index: number; name: string } | null>(null);
   const [linkSourceId, setLinkSourceId] = useState<string | null>(null);
@@ -448,21 +448,36 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
     setSaveState('saving');
     const timer = setTimeout(async () => {
       try { await saveToKnownPath(workspace, filePath); setSaveState('saved'); }
-      catch { setSaveState('error'); }
+      catch (error) { setSaveState(error instanceof ExternalWorkspaceSaveError ? 'local-only' : 'error'); }
     }, 550);
     return () => clearTimeout(timer);
   }, [workspace, filePath]);
 
   const saveNow = useCallback(async (as = false) => {
+    const previousSaveState = saveState;
     try {
       setSaveState('saving');
       if (as || !filePath) {
         const path = await saveWorkspaceAs(workspace);
+        if (!path) { setSaveState(previousSaveState); return; }
         if (path && path !== 'download') setFilePath(path);
-      } else await saveToKnownPath(workspace, filePath);
+      } else {
+        try { await saveToKnownPath(workspace, filePath); }
+        catch (error) {
+          if (!(error instanceof ExternalWorkspaceSaveError)) throw error;
+          setSaveState('local-only');
+          setToast('Saved locally. Select the file again to restore access.');
+          const path = await saveWorkspaceAs(workspace, filePath);
+          if (!path) return;
+          setFilePath(path);
+        }
+      }
       setSaveState('saved'); setToast(as ? 'Workspace exported' : 'Workspace saved');
-    } catch { setSaveState('error'); setToast('Could not save the workspace'); }
-  }, [filePath, workspace]);
+    } catch (error) {
+      setSaveState(error instanceof ExternalWorkspaceSaveError ? 'local-only' : 'error');
+      setToast(error instanceof Error ? error.message : 'Could not save the workspace');
+    }
+  }, [filePath, saveState, workspace]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -535,7 +550,7 @@ export function Editor({ initial, filePath: initialPath, onExit, onOpenFile, onN
   return <main className="editor-shell">
     <header className="editor-topbar">
       <button className="icon-button back-button" onClick={onExit} aria-label="Back to workspaces"><ArrowLeft size={18} /></button>
-      <div className="editor-title"><input value={workspace.name} onChange={(e) => setWorkspace((current) => ({ ...current, name: e.target.value, updatedAt: now() }))} aria-label="Workspace name" /><span className={`save-state ${saveState}`}>{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : 'Saved locally'}</span></div>
+      <div className="editor-title"><input value={workspace.name} onChange={(e) => setWorkspace((current) => ({ ...current, name: e.target.value, updatedAt: now() }))} aria-label="Workspace name" /><span className={`save-state ${saveState}`}>{saveState === 'saving' ? 'Saving…' : saveState === 'error' ? 'Save failed' : saveState === 'local-only' ? 'Saved locally · reconnect file' : 'Saved locally'}</span></div>
       <div className="editor-actions">
         <button className={`icon-button ${panelPinned ? 'active' : ''}`} onClick={togglePanelPin} title={panelPinned ? 'Unpin editor panel' : 'Pin editor panel'} aria-label={panelPinned ? 'Unpin editor panel' : 'Pin editor panel'}>{panelPinned ? <PinOff size={17} /> : <Pin size={17} />}</button>
         <button className="icon-button" onClick={() => void saveNow(false)} title="Save"><Save size={17} /></button>
